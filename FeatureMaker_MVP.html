@@ -1,0 +1,2682 @@
+<!doctype html>
+<!doctype html>
+<meta charset="utf-8" />
+<title>PPAP Feature Maker — MVP</title>
+<style>
+     :root {
+        --side: 380px;
+        --bg: #0f172a;
+        --panel: #0b2239;
+        --ink: #cfe9ff;
+        --ink2: #9fb8cc;
+        --btn: #0e2a45;
+        --btnOn: #539b5d;
+        --chip: #7fcaff;
+        --chipText: #0b2239;
+        --chipCrit: #E74C3C;
+        --chipFirst: #FFD400;
+        --strokeStd: #3DB8FF;
+        --strokeCrit: #E74C3C;
+        --strokeFirst: #FFD400;
+    }
+    
+    html,
+    body {
+        height: 100%;
+        margin: 0;
+        background: var(--bg);
+        color: #dbeafe;
+        font: 14px/1.35 ui-sans-serif, system-ui, Segoe UI, Roboto, Arial;
+    }
+    
+    .bar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 44px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 6px 10px;
+        background: #081524;
+        border-bottom: 1px solid #0a2a4a;
+        z-index: 10;
+    }
+    
+    button {
+        background: var(--btn);
+        color: #e2e8f0;
+        border: 1px solid #14436d;
+        border-radius: 12px;
+        padding: 6px 10px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        box-shadow: inset 0 0 0 1px #0a223b;
+    }
+    
+    button.on {
+        background: var(--btnOn);
+    }
+    /* canvas area leaves room on the right for the sidebar */
+    
+    #stage {
+        position: absolute;
+        inset: 44px var(--side) 0 0;
+        overflow: hidden;
+    }
+    /* sidebar itself */
+    
+    #side {
+        position: fixed;
+        top: 44px;
+        right: 0;
+        bottom: 0;
+        width: var(--side);
+        overflow: auto;
+        padding: 12px;
+        box-sizing: border-box;
+    }
+    
+    #side .panel {
+        font-size: 13px;
+        color: #c6ece9
+    }
+    
+    #side h3,
+    #side h4 {
+        margin: 8px 0
+    }
+    /* Feature card layout */
+    
+    .feat {
+        background: #0b2239;
+        border: 1px solid #0e3559;
+        border-radius: 12px;
+        padding: 10px;
+        margin: 10px 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    
+    .feat .meta {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+    
+    .feat .actions {
+        flex: 0 0 auto;
+        display: flex;
+        gap: 8px;
+    }
+    
+    .feat .color-swatch {
+        width: 48px;
+        height: 24px;
+        border-radius: 6px;
+        border: 2px solid #e2e8f0;
+    }
+    
+    #featList .item {
+        display: none;
+    }
+    /* hide old layout if present */
+    
+    #side label {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin: 6px 0
+    }
+    
+    #side .hint {
+        opacity: .7;
+        margin-top: 8px
+    }
+    
+    button.active {
+        outline: 2px solid #58a;
+        box-shadow: 0 0 0 2px #123 inset;
+    }
+    
+    #c {
+        display: block;
+        position: absolute;
+        left: 0;
+        top: 0;
+        image-rendering: auto;
+    }
+    /* little badge shadows drawn by canvas, this is just for toolbar icons placeholder */
+</style>
+
+<div class="bar">
+    <!-- START PATCH: widen accept to include BMP/GIF explicitly -->
+    <input id="file" type="file" accept="image/*,.bmp,.dib,.gif" hidden>
+    <!-- END PATCH -->
+    <button id="btnOpen">🖼️ Open</button>
+    <button id="btnSelect" class="on">🖱️ Select</button>
+    <button id="btnDraw">📦 Draw Box</button>
+    <button id="btnArrow">↘️ Draw Arrow</button>
+    <button id="btnClear">🗑️ Clear All</button>
+    <button id="btnNew">🆕 New</button>
+    <button id="btnFit">👌 Fit</button>
+    <button id="btnZoomRect">🔍 Zoom Area</button>
+    <!-- START PATCH: Add Comment button -->
+    <button id="btnAddNote">🗨️ Add Comment</button>
+    <!-- END PATCH: Add Comment button -->
+    <button id="btnPNG">⤴️ PNG</button>
+    <button id="btnJPG">⤴️ JPG</button>
+    <button id="btnPDF">⤴️ PDF</button>
+    <!-- START PATCH: view export buttons (what-you-see) -->
+    <button id="btnViewPNG" title="Export the visible canvas (incl. off-image notes)">📸 View PNG</button>
+    <button id="btnViewJPG" title="Export the visible canvas (incl. off-image notes)">📸 View JPG</button>
+    <!-- END PATCH -->
+    <div style="margin-left:auto;opacity:.7">MMB=pan • Wheel=zoom • R=Draw • S=Select • F=Fit</div>
+</div>
+
+<div id="stage"><canvas id="c"></canvas></div>
+<aside id="side">
+    <div class="panel">
+        <h3>Features (<span id="featCount">0</span>)</h3>
+        <div id="featList"></div>
+        <hr/>
+        <h4>Colors</h4>
+        <label>Standard <input id="colStd"   type="color" value="#3DB8FF"></label>
+        <label>Critical <input id="colCrit"  type="color" value="#E74C3C"></label>
+        <label>First-of <input id="colFirst" type="color" value="#FFD400"></label>
+        <label>Tag text <input id="colTagTxt" type="color" value="#0b2239"></label>
+        <!-- BEGIN PATCH: Comment text color row -->
+        <label>Comment text <input id="colCommentTxt" type="color" value="#e6eef7"></label>
+        <!-- END PATCH: Comment text color row -->
+        <div style="margin-top:10px">
+            <label>Tag size</label>
+            <input id="tagSize" type="range" min="0.6" max="2" step="0.05" value="1" style="width:140px">
+        </div>
+        <div class="hint">MMB=pan • Wheel=zoom • R=Draw • S=Select • F=Fit</div>
+    </div>
+</aside>
+<script>
+    (() => {
+        // ---------- State ----------
+        const stage = document.getElementById('stage');
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d');
+
+        // tools
+        const TOOL = {
+            SELECT: 'select',
+            DRAW: 'draw',
+            ARROW: 'arrow',
+            ZOOMRECT: 'zoomrect'
+        };
+        let TAG_SCALE = 1; // driven by the Tag size slider (0.6–2.0 is fine)
+        const ARROW_HEAD_BASE = 22; // tip length at scale=1
+        const ARROW_WING_BASE = 10; // wing length at scale=1
+        let tempArrow = null;
+        const STORE_KEY = 'FMVP_AUTOSAVE_V1';
+        let imgDataUrl = null;
+
+        let activeTool = TOOL.SELECT;
+        let features = [];
+        let nextId = 1;
+
+        // START PATCH: comments state
+        let notes = []; // {id,x,y,w,h,text,bg:'dark'|'light'}
+        let nextNoteId = 1;
+        let draggingNote = null; // note id
+        let noteOffset = null; // {dx,dy} in image px
+        let resizingNote = null; // note id
+        let resizeEdge = null; // 'n'|'s'|'e'|'w'|'ne'|'nw'|'se'|'sw' or null
+        let editingNoteId = null; // currently edited note id
+        let editorEl = null; // textarea overlay element
+        // END PATCH: comments state
+
+        const img = new Image();
+        let imgLoaded = false;
+
+        const view = {
+            wCss: 0,
+            hCss: 0,
+            scale: 1,
+            baseFit: 1,
+            cx: 0,
+            cy: 0
+        };
+        let dpr = window.devicePixelRatio || 1;
+
+        let isDrawing = false;
+        let startPt = null;
+        let draft = null;
+
+        let draggingTag = null;
+        let tagOffset = null;
+
+        let mmbPanning = false;
+        let panStart = null;
+
+        // ---------- UI ----------
+        const $ = (id) => document.getElementById(id);
+        const btnOpen = $('btnOpen'),
+            btnSelect = $('btnSelect'),
+            btnDraw = $('btnDraw'),
+            btnClear = $('btnClear'),
+            btnNew = $('btnNew'),
+            btnFit = $('btnFit'),
+            btnZoomRect = $('btnZoomRect'),
+            file = $('file');
+        const btnArrow = $('btnArrow');
+        const btnPNG = $('btnPNG');
+        const btnJPG = $('btnJPG');
+        const btnPDF = $('btnPDF');
+        // START PATCH: view export refs
+        const btnViewPNG = $('btnViewPNG');
+        const btnViewJPG = $('btnViewJPG');
+        // END PATCH
+        const featCount = $('featCount');
+        const featList = $('featList');
+        const colStd = $('colStd'),
+            colCrit = $('colCrit'),
+            colFirst = $('colFirst'),
+            colTagTxt = $('colTagTxt');
+        // BEGIN PATCH: Add colCommentTxt
+        const colCommentTxt = document.getElementById('colCommentTxt');
+        // END PATCH
+
+        const tagSizeEl = document.getElementById('tagSize');
+
+        /* === START PATCH: Ask Jen (JS-only, safe) === */
+
+        // 1) Insert the Ask Jen toolbar button just before PNG
+        (function() {
+            var btnPNG = document.getElementById('btnPNG');
+            var btnJen = document.getElementById('btnJen');
+            if (!btnJen) {
+                btnJen = document.createElement('button');
+                btnJen.id = 'btnJen';
+                btnJen.className = 'btn';
+                btnJen.title = 'Help & tips (J)';
+                btnJen.textContent = 'Ask Jen';
+                if (btnPNG && btnPNG.parentElement) {
+                    btnPNG.parentElement.insertBefore(btnJen, btnPNG);
+                } else {
+                    // fallback: append near the top toolbar container if available
+                    var toolbar = document.body.querySelector('div,nav,header');
+                    (toolbar || document.body).insertBefore(btnJen, (toolbar || document.body).firstChild);
+                }
+            }
+
+            // small helper (no optional chaining)
+            function on(el, type, fn) {
+                if (el && el.addEventListener) el.addEventListener(type, fn, false);
+            }
+
+            // 2) Lazy inject CSS once
+            function ensureJenCSS() {
+                if (document.getElementById('askjen-css')) return;
+                var css = [
+                    '/* Ask Jen panel */',
+                    '.jen-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .18s ease;z-index:99}',
+                    '.jen-mask.on{opacity:1;pointer-events:auto}',
+                    '.jen-panel{position:fixed;top:0;right:0;height:100dvh;width:min(520px,90vw);background:#0e1a2e;color:#e6f0ff;border-left:1px solid #1d3556;box-shadow:0 10px 30px rgba(0,0,0,.5);transform:translateX(100%);transition:transform .2s ease;z-index:100;display:flex;flex-direction:column}',
+                    '.jen-panel.on{transform:translateX(0)}',
+                    '.jen-header{display:flex;align-items:center;justify-content:space-between;padding:14px;border-bottom:1px solid #1b355c}',
+                    '.jen-header h2{margin:0;font-size:16px}',
+                    '.jen-body{padding:14px;overflow:auto;gap:16px;display:flex;flex-direction:column}',
+                    '.jen-section{background:#10243f;border:1px solid #1b355c;border-radius:12px;padding:12px}',
+                    '.jen-actions{display:flex;gap:8px;flex-wrap:wrap}',
+                    '.kbd{display:inline-block;min-width:1.6em;padding:.1em .5em;border-radius:6px;border:1px solid #2a4a78;background:#0f223f}',
+                    '.jen-footer{padding:12px;border-top:1px solid #1b355c;display:flex;justify-content:flex-end;gap:8px}',
+                    '.jen-close{background:#1a355c;border:1px solid #2b5086;border-radius:10px;color:#e6f0ff;padding:8px 10px;cursor:pointer}',
+                    'textarea.jen-copy{width:100%;min-height:120px;background:#0a1a31;color:#e6f0ff;border:1px solid #264d7d;border-radius:10px;padding:8px}'
+                ].join('');
+                var st = document.createElement('style');
+                st.id = 'askjen-css';
+                st.type = 'text/css';
+                st.appendChild(document.createTextNode(css));
+                (document.head || document.body).appendChild(st);
+            }
+
+            // 3) Lazy create panel once
+            /* START PATCH: Ask Jen vars add clear */
+            var jenMask = null,
+                jenPanel = null,
+                jenClose = null,
+                jenOk = null,
+                jenCopyArea = null,
+                btnCopyHotkeys = null,
+                btnCopyBug = null,
+                btnClearCopy = null;
+            /* END PATCH: Ask Jen vars add clear */
+
+            function ensureJenUI() {
+                ensureJenCSS();
+                if (jenPanel && jenMask) return;
+
+                jenMask = document.createElement('div');
+                jenMask.id = 'jenMask';
+                jenMask.className = 'jen-mask';
+                jenMask.setAttribute('aria-hidden', 'true');
+                jenPanel = document.createElement('aside');
+                jenPanel.id = 'jenPanel';
+                jenPanel.className = 'jen-panel';
+                jenPanel.setAttribute('role', 'dialog');
+                jenPanel.setAttribute('aria-modal', 'true');
+
+                /* START PATCH: Ask Jen button types */
+                jenPanel.innerHTML =
+                    '<div class="jen-header">' +
+                    '<h2 id="jenTitle">Ask Jen</h2>' +
+                    '<button id="jenClose" class="jen-close" type="button" aria-label="Close help (Esc)">✕</button>' +
+                    '</div>' +
+                    '<div id="jenBody" class="jen-body">' +
+                    '<div class="jen-section"><p><strong>Hi, I’m Jen</strong> — the AI brain that helped build Feature Maker. Need a hand? Start with the hotkeys below.</p></div>' +
+                    '<div class="jen-section">' +
+                    '<h3>Hotkeys & tips</h3>' +
+                    '<ul>' +
+                    '<li><span class="kbd">MMB</span> pan • <span class="kbd">Wheel</span> zoom • <span class="kbd">F</span> Fit</li>' +
+                    '<li><span class="kbd">R</span> Draw Box • <span class="kbd">S</span> Select • <span class="kbd">J</span>/<span class="kbd">?</span> Ask Jen</li>' +
+                    '<li>Double-click a comment to edit. <span class="kbd">Esc</span> closes editor.</li>' +
+                    '<li><em>Tag size</em> scales number tags and comment boxes/text.</li>' +
+                    '</ul>' +
+                    '<div class="jen-actions">' +
+                    '<button id="btnCopyHotkeys" class="btn">Copy Hotkeys</button>' +
+                    '<button id="btnCopyBug" class="btn">Copy Bug Report</button>' +
+                    '<button id="btnClearCopy" class="btn" title="Clear buffer">Clear</button>' +
+                    '</div>' +
+                    '<textarea id="jenCopyArea" class="jen-copy" readonly aria-label="Copy buffer"></textarea>' +
+                    '</div>' +
+                    '<div class="jen-section">' +
+                    '<h3>Troubleshooting</h3>' +
+                    '<ul>' +
+                    '<li><strong>Import PDF</strong>: run over http (Live Server). Keep pdf.mjs/pdf.worker.mjs local or CDN fallback will be used.</li>' +
+                    '<li><strong>Autosave</strong>: enabled via LocalStorage. “New” clears.</li>' +
+                    '<li><strong>Blurry?</strong> Exports render at native image size.</li>' +
+                    '</ul>' +
+                    '</div>' +
+                    '</div>' +
+                    '<div class="jen-footer"><button id="jenOk" class="jen-close" type="button">Close (C)</button></div>';
+                /* END PATCH: Ask Jen button types */
+
+                document.body.appendChild(jenMask);
+                document.body.appendChild(jenPanel);
+
+                /* START PATCH: Ask Jen query Clear button */
+                jenClose = document.getElementById('jenClose');
+                jenOk = document.getElementById('jenOk');
+                jenCopyArea = document.getElementById('jenCopyArea');
+                btnCopyHotkeys = document.getElementById('btnCopyHotkeys');
+                btnCopyBug = document.getElementById('btnCopyBug');
+                btnClearCopy = document.getElementById('btnClearCopy');
+                /* END PATCH: Ask Jen query Clear button */
+
+                // START PATCH: Ask Jen – footer label + titles
+                if (jenOk) {
+                    jenOk.type = 'button';
+                    jenOk.textContent = 'Close (C)';
+                    jenOk.title = 'Press C to close';
+                }
+                if (jenClose) {
+                    jenClose.type = 'button';
+                    jenClose.title = 'Press Esc or C to close';
+                }
+                // END PATCH
+
+                /* START PATCH: Ask Jen hard-wire close */
+                if (jenClose) jenClose.type = 'button';
+                if (jenOk) jenOk.type = 'button';
+
+                if (jenClose) jenClose.onclick = function(e) {
+                    e.preventDefault();
+                    closeJen();
+                };
+                if (jenOk) jenOk.onclick = function(e) {
+                    e.preventDefault();
+                    closeJen();
+                };
+                if (jenMask) jenMask.onclick = function() {
+                    closeJen();
+                };
+                /* END PATCH: Ask Jen hard-wire close */
+
+                on(jenMask, 'click', closeJen);
+                on(jenClose, 'click', closeJen);
+                on(jenOk, 'click', closeJen);
+
+                on(btnCopyHotkeys, 'click', function() {
+                    var hot = [
+                        'MMB=pan, Wheel=zoom, F=Fit',
+                        'R=Draw Box, S=Select, J/?=Ask Jen',
+                        'Double-click comment to edit; Esc to close',
+                        'Tag size scales tags + comment boxes/text'
+                    ].join('\n');
+                    copyToTextarea(hot);
+                });
+
+                on(btnCopyBug, 'click', function() {
+                    var summary = {
+                        imgLoaded: (typeof imgLoaded !== 'undefined') ? imgLoaded : false,
+                        imgW: (typeof imgW !== 'undefined') ? imgW : 0,
+                        imgH: (typeof imgH !== 'undefined') ? imgH : 0,
+                        features: {
+                            total: Array.isArray(features) ? features.length : 0,
+                            boxes: Array.isArray(features) ? features.filter(function(f) {
+                                return f && f.type === 'box';
+                            }).length : 0,
+                            arrows: Array.isArray(features) ? features.filter(function(f) {
+                                return f && f.type === 'arrow';
+                            }).length : 0
+                        },
+                        notes: Array.isArray(notes) ? notes.length : 0,
+                        tagScale: (typeof TAG_SCALE === 'number') ? TAG_SCALE : 1,
+                        colors: {
+                            std: (colStd && 'value' in colStd) ? colStd.value : null,
+                            crit: (colCrit && 'value' in colCrit) ? colCrit.value : null,
+                            first: (colFirst && 'value' in colFirst) ? colFirst.value : null,
+                            tagText: (colTagTxt && 'value' in colTagTxt) ? colTagTxt.value : null,
+                            commentText: (colCommentTxt && 'value' in colCommentTxt) ? colCommentTxt.value : null
+                        },
+                        view: (typeof view === 'object' && view) ? view : {}
+                    };
+                    copyToTextarea(JSON.stringify(summary, null, 2));
+                });
+                /* START PATCH: Ask Jen clear logic */
+                function clearCopy() {
+                    if (!jenCopyArea) return;
+                    jenCopyArea.value = '';
+                }
+                on(btnClearCopy, 'click', clearCopy);
+                /* END PATCH: Ask Jen clear logic */
+            }
+
+            // 4) Copy helper (no optional chaining)
+            function copyToTextarea(text) {
+                if (!jenCopyArea) return;
+                jenCopyArea.value = text;
+                jenCopyArea.focus();
+                jenCopyArea.select();
+                var wrote = false;
+                try {
+                    if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(text).then(function() {}, function() {});
+                        wrote = true;
+                    }
+                } catch (e) {}
+                if (!wrote) {
+                    try {
+                        document.execCommand('copy');
+                    } catch (e) {}
+                }
+            }
+
+
+            /* START PATCH: Ask Jen – force open clears inline styles */
+            function forceOpenJen() {
+                ensureJenUI();
+                if (jenPanel) jenPanel.style.transform = '';
+                if (jenMask) {
+                    jenMask.style.opacity = '';
+                    jenMask.style.pointerEvents = '';
+                    jenMask.setAttribute('aria-hidden', 'false');
+                }
+                if (jenMask && jenMask.classList) jenMask.classList.add('on');
+                if (jenPanel && jenPanel.classList) jenPanel.classList.add('on');
+                var first = document.getElementById('btnCopyHotkeys') || document.getElementById('jenClose');
+                if (first && first.focus) first.focus();
+            }
+
+            function openJen() {
+                forceOpenJen();
+            }
+            /* END PATCH: Ask Jen – force open clears inline styles */
+
+
+            /* START PATCH: Ask Jen – robust close */
+
+            // 1) forced close (inline styles + classes)
+            function forceCloseJen() {
+                if (!jenPanel || !jenMask) return;
+                try {
+                    if (typeof clearCopy === 'function') clearCopy();
+                } catch (_) {}
+                // remove classes
+                if (jenPanel.classList) jenPanel.classList.remove('on');
+                if (jenMask.classList) jenMask.classList.remove('on');
+                // inline hard hide (belt & braces)
+                jenPanel.style.transform = 'translateX(100%)';
+                jenMask.style.opacity = '0';
+                jenMask.style.pointerEvents = 'none';
+                jenMask.setAttribute('aria-hidden', 'true');
+                var btn = document.getElementById('btnJen');
+                if (btn) btn.focus();
+            }
+
+            // keep old API
+            function closeJen() {
+                forceCloseJen();
+            }
+
+            // 2) capture-phase delegated clicks for X, Close, backdrop
+            (function bindJenCaptureClose() {
+                if (bindJenCaptureClose._bound) return;
+                document.addEventListener('click', function(e) {
+                    // only act if panel is open
+                    if (!(jenPanel && jenPanel.classList && jenPanel.classList.contains('on'))) return;
+
+                    var t = e.target;
+                    if (t && t.nodeType !== 1) t = t.parentElement; // text-node safe
+                    var hit = null;
+
+                    if (t && t.closest) {
+                        hit = t.closest('#jenClose, #jenOk, #jenMask');
+                    } else {
+                        var n = t;
+                        while (n) {
+                            if (n.id === 'jenClose' || n.id === 'jenOk' || n.id === 'jenMask') {
+                                hit = n;
+                                break;
+                            }
+                            n = n.parentElement;
+                        }
+                    }
+                    if (hit) {
+                        e.preventDefault();
+                        forceCloseJen();
+                    }
+                }, true); // <-- capture phase
+                bindJenCaptureClose._bound = true;
+            })();
+
+            // 3) capture-phase keydown (Esc or C)
+            (function bindJenKeyClose() {
+                if (bindJenKeyClose._bound) return;
+                window.addEventListener('keydown', function(e) {
+                    if (!(jenPanel && jenPanel.classList && jenPanel.classList.contains('on'))) return;
+
+                    var ae = document.activeElement;
+                    if (ae && ae.tagName === 'TEXTAREA' && ae !== jenCopyArea) return;
+
+                    if (e.key === 'Escape' || e.key === 'c' || e.key === 'C') {
+                        e.preventDefault();
+                        forceCloseJen();
+                    }
+                }, true); // <-- capture phase
+                bindJenKeyClose._bound = true;
+            })();
+
+            /* END PATCH: Ask Jen – robust close */
+
+
+            on(btnJen, 'click', openJen);
+
+
+            // keyboard: J / ? open
+            window.addEventListener('keydown', function(e) {
+                var tag = (document.activeElement && document.activeElement.tagName) ? document.activeElement.tagName : '';
+                if (tag === 'TEXTAREA' && document.activeElement !== jenCopyArea) return;
+                if (e.key === 'j' || e.key === 'J' || e.key === '?') {
+                    e.preventDefault();
+                    openJen();
+                }
+            });
+
+
+
+
+        })();
+
+        /* ===== START PATCH: Welcome overlay + .•. brand ===== */
+        (function() {
+            // 1) style bucket
+            var st = document.getElementById('ux-polish');
+            if (!st) {
+                st = document.createElement('style');
+                st.id = 'ux-polish';
+                st.type = 'text/css';
+                (document.head || document.body).appendChild(st);
+            }
+
+
+
+            // 2) CSS for overlay + brand .•.
+            if (!st.dataset.welcomeCss) {
+                st.dataset.welcomeCss = '1';
+                var css = [
+                    /* centered welcome overlay, hidden when an image is loaded */
+                    '#welcomeOverlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:5;opacity:.92;transition:opacity .25s ease;}',
+                    'body.has-image #welcomeOverlay{opacity:0;}',
+                    '#welcomeOverlay .wel-wrap{text-align:center;color:#eaf2ff;font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,Arial;}',
+                    '#welcomeOverlay h1{margin:0 0 10px;font-weight:700;letter-spacing:.4px;font-size:clamp(22px,5vw,44px);text-shadow:0 2px 20px rgba(0,0,0,.35);}',
+                    '#welcomeOverlay p{margin:0;font-size:clamp(14px,2.6vw,22px);opacity:.95;}',
+                    /* glowing .•. */
+                    '.brand-dots{color:#a9d3ff;}',
+                    '.brand-bullet{color:#7cd2ff;text-shadow:0 0 10px rgba(124,210,255,.95),0 0 24px rgba(124,210,255,.7),0 0 40px rgba(124,210,255,.5);}'
+                ].join('\n');
+                st.appendChild(document.createTextNode(css));
+            }
+
+            // 3) Ensure the welcome overlay exists once
+            function ensureWelcomeOverlay() {
+                if (document.getElementById('welcomeOverlay')) return;
+                var wrap = document.createElement('div');
+                wrap.id = 'welcomeOverlay';
+                wrap.innerHTML =
+                    '<div class="wel-wrap">' +
+                    '<h1>Welcome to Feature Maker</h1>' +
+                    '<p>By J&amp;R-Ai <span class="brand-dots">.<span class="brand-bullet">•</span>.</span> Technologies</p>' +
+                    '</div>';
+                document.body.appendChild(wrap);
+            }
+
+            // 4) Force the top-right hint to use the .•. mark
+            function ensureBrandHint() {
+                try {
+                    var hint = document.querySelector('#side .hint, .hint');
+                    if (!hint) return;
+                    if (hint.innerHTML.indexOf('brand-bullet') === -1) {
+                        hint.innerHTML = 'J&amp;R-Ai <span class="brand-dots">.<span class="brand-bullet">•</span>.</span> Technologies';
+                        hint.title = 'J&R-Ai .•. Technologies';
+                    }
+                } catch (_) {}
+            }
+
+            // 5) Run now + once after a short tick (in case side panel renders late)
+            ensureWelcomeOverlay();
+            ensureBrandHint();
+            setTimeout(function() {
+                ensureWelcomeOverlay();
+                ensureBrandHint();
+            }, 300);
+        })();
+        /* ===== END PATCH: Welcome overlay + .•. brand ===== */
+        /* === END PATCH: Ask Jen (JS-only, safe) === */
+        /* START PATCH: slider wiring */
+        tagSizeEl.addEventListener('input', () =>
+            setScale(parseFloat(tagSizeEl.value) || 1)
+        );
+        /* END PATCH: slider wiring */
+
+        function setTool(t) {
+            activeTool = t;
+            btnSelect.classList.toggle('on', t === TOOL.SELECT);
+            btnDraw.classList.toggle('on', t === TOOL.DRAW);
+            btnArrow.classList.toggle('on', t === TOOL.ARROW);
+            btnZoomRect.classList.toggle('on', t === TOOL.ZOOMRECT);
+            stage.style.cursor = (t === TOOL.DRAW || t === TOOL.ARROW || t === TOOL.ZOOMRECT) ? 'crosshair' : 'default';
+        }
+
+        btnOpen.onclick = () => file.click();
+        file.onchange = (e) => {
+            const f = e.target.files[0];
+            if (!f) return;
+            const url = URL.createObjectURL(f);
+            img.onload = () => {
+                imgLoaded = true;
+                view.cx = img.width / 2;
+                view.cy = img.height / 2;
+                const tmp = document.createElement('canvas');
+                tmp.width = img.width;
+                tmp.height = img.height;
+                tmp.getContext('2d').drawImage(img, 0, 0);
+                imgDataUrl = tmp.toDataURL('image/png');
+                fitToStage();
+                persistState();
+            };
+            img.src = url;
+        };
+
+        btnSelect.onclick = () => setTool(TOOL.SELECT);
+        btnDraw.onclick = () => setTool(TOOL.DRAW);
+        btnArrow.onclick = () => setTool(TOOL.ARROW);
+        btnZoomRect.onclick = () => setTool(TOOL.ZOOMRECT);
+        btnFit.onclick = () => {
+            if (imgLoaded) {
+                view.scale = view.baseFit;
+                view.cx = img.width / 2;
+                view.cy = img.height / 2;
+                draw();
+            }
+        };
+
+        btnClear.onclick = () => {
+            features = [];
+            renumberFeatures();
+            draw();
+            renderSidebar();
+            persistState();
+        };
+        btnNew.onclick = () => {
+            features = [];
+            imgLoaded = false;
+            img.src = '';
+            imgDataUrl = null;
+            localStorage.removeItem(STORE_KEY);
+            canvas.width = canvas.width;
+            renumberFeatures();
+            draw();
+            renderSidebar();
+        };
+
+        function setCssVar(name, value) {
+            document.documentElement.style.setProperty(name, value);
+        }
+
+        function applyColors() {
+            setCssVar('--strokeStd', colStd.value);
+            setCssVar('--strokeCrit', colCrit.value);
+            setCssVar('--strokeFirst', colFirst.value);
+            setCssVar('--chip', colStd.value.replace('3DB8FF', '#7fcaff'));
+            setCssVar('--chipCrit', colCrit.value);
+            setCssVar('--chipFirst', colFirst.value);
+            setCssVar('--chipText', colTagTxt.value);
+            // BEGIN PATCH: comment text color flows through
+            // (no CSS var needed, but keep for symmetry)
+            // END PATCH
+            draw();
+            persistState();
+        }
+        [colStd, colCrit, colFirst, colTagTxt, colCommentTxt].forEach(ip => ip.addEventListener('input', applyColors));
+
+        function fitToStage() {
+            const r = stage.getBoundingClientRect();
+            view.wCss = r.width;
+            view.hCss = r.height;
+            dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.max(1, Math.floor(view.wCss * dpr));
+            canvas.height = Math.max(1, Math.floor(view.hCss * dpr));
+            canvas.style.width = view.wCss + 'px';
+            canvas.style.height = view.hCss + 'px';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            if (imgLoaded) {
+                view.baseFit = Math.min(view.wCss / img.width, view.hCss / img.height);
+                view.scale = view.baseFit;
+                view.cx = img.width / 2;
+                view.cy = img.height / 2;
+            }
+            draw();
+        }
+        window.addEventListener('resize', fitToStage);
+
+        function imageToScreen(ix, iy) {
+            return {
+                x: view.wCss / 2 + (ix - view.cx) * view.scale,
+                y: view.hCss / 2 + (iy - view.cy) * view.scale
+            };
+        }
+
+        function screenToImage(sx, sy) {
+            return {
+                x: view.cx + (sx - view.wCss / 2) / view.scale,
+                y: view.cy + (sy - view.hCss / 2) / view.scale
+            };
+        }
+
+        function clientToCanvas(e) {
+            const r = canvas.getBoundingClientRect();
+            return {
+                x: e.clientX - r.left,
+                y: e.clientY - r.top
+            };
+        }
+
+        function focusFeature(featId, pad = 16) {
+            const f = features.find(x => x.id === featId);
+            if (!f) return;
+            const cx = f.x + (f.w || 0) / 2,
+                cy = f.y + (f.h || 0) / 2;
+            const iw = (f.w || 1) + pad * 2,
+                ih = (f.h || 1) + pad * 2;
+            view.cx = cx;
+            view.cy = cy;
+            view.scale = Math.min(view.wCss / iw, view.hCss / ih);
+            f.__flash = Date.now();
+            draw();
+            setTimeout(() => {
+                delete f.__flash;
+                draw();
+            }, 550);
+        }
+
+        // ---------- Render ----------
+        function draw() {
+            ctx.clearRect(0, 0, view.wCss, view.hCss);
+
+            if (imgLoaded) {
+                const p = imageToScreen(0, 0);
+                const dw = img.width * view.scale,
+                    dh = img.height * view.scale;
+                ctx.imageSmoothingEnabled = view.scale < 1;
+                ctx.imageSmoothingQuality = view.scale < 1 ? 'high' : 'low';
+                ctx.drawImage(img, Math.round(p.x), Math.round(p.y), Math.round(dw), Math.round(dh));
+            }
+
+            for (const f of features) {
+                if (f.type === 'box') {
+                    ctx.save();
+                    ctx.lineWidth = 2;
+                    ctx.strokeStyle = f.firstOf ? get('--strokeFirst') : (f.critical ? get('--strokeCrit') : get('--strokeStd'));
+                    const p = imageToScreen(f.x, f.y);
+                    ctx.strokeRect(p.x, p.y, f.w * view.scale, f.h * view.scale);
+                    ctx.restore();
+                    renderTagChip(f);
+                } else if (f.type === 'arrow') {
+                    drawArrow(f);
+                    renderTagChip(f);
+                }
+                if (f.__flash) {
+                    ctx.save();
+                    ctx.setLineDash([6, 6]);
+                    ctx.lineWidth = 3;
+                    ctx.strokeStyle = 'rgba(255,255,255,.6)';
+                    if (f.type === 'box') {
+                        const p = imageToScreen(f.x, f.y);
+                        ctx.strokeRect(p.x, p.y, f.w * view.scale, f.h * view.scale);
+                    } else if (f.type === 'arrow') {
+                        const a = imageToScreen(f.ax, f.ay);
+                        const b = imageToScreen(f.bx, f.by);
+                        ctx.beginPath();
+                        ctx.moveTo(b.x, b.y);
+                        ctx.lineTo(a.x, a.y);
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+            }
+
+            if (draft) {
+                ctx.save();
+                ctx.setLineDash([6, 4]);
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#33d1bf';
+                let rect;
+                if (activeTool === TOOL.ZOOMRECT) {
+                    rect = {
+                        x: draft.x,
+                        y: draft.y,
+                        w: draft.w,
+                        h: draft.h
+                    };
+                } else {
+                    const s = imageToScreen(draft.x, draft.y);
+                    rect = {
+                        x: s.x,
+                        y: s.y,
+                        w: draft.w * view.scale,
+                        h: draft.h * view.scale
+                    };
+                }
+                ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+                ctx.restore();
+            }
+
+            // START PATCH: draw comments layer
+            // drawNotesLayer(); // removed duplicate to prevent ghost text
+            layoutEditorIfOpen();
+            // END PATCH: draw comments layer
+
+            // BEGIN PATCH: draw comments with scalable font and color
+            /* START PATCH: scale comment box with TAG_SCALE */
+            if (notes && notes.length) {
+                const s = (typeof TAG_SCALE === 'number' ? TAG_SCALE : 1);
+                for (const n of notes) {
+                    const p = imageToScreen(n.x, n.y);
+                    const w = n.w * s * view.scale;
+                    const h = n.h * s * view.scale;
+
+                    const pad = 8 * s,
+                        rad = 8 * s,
+                        csz = 12 * s;
+
+                    // bubble
+                    ctx.fillStyle = (n.bg === 'light') ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.18)';
+                    rounded(ctx, p.x, p.y, w, h, rad, true, false);
+                    ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+                    ctx.lineWidth = 1;
+                    rounded(ctx, p.x, p.y, w, h, rad, false, true);
+
+                    // close button
+                    const cx = p.x + w - (pad * 0.5) - csz,
+                        cy = p.y + (pad * 0.25);
+                    ctx.fillStyle = 'rgba(255,93,108,0.20)';
+                    rounded(ctx, cx, cy, csz, csz, 3 * s, true, false);
+                    ctx.strokeStyle = '#ff5d6c';
+                    ctx.strokeRect(cx + 0.5, cy + 0.5, csz - 1, csz - 1);
+                    ctx.beginPath();
+                    ctx.moveTo(cx + 3 * s, cy + 3 * s);
+                    ctx.lineTo(cx + csz - 3 * s, cy + csz - 3 * s);
+                    ctx.moveTo(cx + csz - 3 * s, cy + 3 * s);
+                    ctx.lineTo(cx + 3 * s, cy + csz - 3 * s);
+                    ctx.stroke();
+
+                    // text
+                    const fontPx = Math.round(18 * s),
+                        lineH = Math.round(fontPx * 1.25);
+                    ctx.font = `${fontPx}px ui-sans-serif,system-ui`;
+                    ctx.fillStyle = colCommentTxt.value || '#e6eef7';
+                    const maxW = Math.max(24, w - pad * 2);
+                    let tx = p.x + pad,
+                        ty = p.y + pad + Math.round(12 * s);
+                    for (const line of wrapLines(ctx, n.text || '', maxW)) {
+                        if (ty > p.y + h - pad) break;
+                        ctx.fillText(line, tx, ty);
+                        ty += lineH;
+                    }
+                }
+            }
+            /* END PATCH: scale comment box with TAG_SCALE */
+            // END PATCH
+        }
+
+        // START PATCH: comment helpers
+        function wrapLines(c, text, maxWidth) {
+            const words = String(text || '').split(/\s+/);
+            const out = [];
+            let line = '';
+            for (let i = 0; i < words.length; i++) {
+                const test = line ? line + ' ' + words[i] : words[i];
+                if (c.measureText(test).width > maxWidth && line) {
+                    out.push(line);
+                    line = words[i];
+                } else {
+                    line = test;
+                }
+            }
+            if (line) out.push(line);
+            return out;
+        }
+
+        function drawOneNote(n) {
+            const p = imageToScreen(n.x, n.y);
+            const w = n.w * view.scale,
+                h = n.h * view.scale;
+            const pad = 8,
+                r = 8;
+
+            // BG + border
+            const bg = (n.bg === 'light') ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.18)';
+            ctx.fillStyle = bg;
+            rounded(ctx, p.x, p.y, w, h, r, true, false);
+            ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+            ctx.lineWidth = 1;
+            rounded(ctx, p.x, p.y, w, h, r, false, true);
+
+            // Close glyph
+            const cx = p.x + w - 18,
+                cy = p.y + 6,
+                cs = 12;
+            ctx.fillStyle = 'rgba(255,93,108,0.20)';
+            rounded(ctx, cx, cy, cs, cs, 3, true, false);
+            ctx.strokeStyle = '#ff5d6c';
+            ctx.strokeRect(cx + 0.5, cy + 0.5, cs - 1, cs - 1);
+            ctx.beginPath();
+            ctx.moveTo(cx + 3, cy + 3);
+            ctx.lineTo(cx + cs - 3, cy + cs - 3);
+            ctx.moveTo(cx + cs - 3, cy + 3);
+            ctx.lineTo(cx + 3, cy + cs - 3);
+            ctx.stroke();
+
+            // Text
+            ctx.fillStyle = '#e6eef7';
+            ctx.font = '12px ui-sans-serif,system-ui';
+            const maxW = Math.max(24, w - pad * 2);
+            const lines = wrapLines(ctx, n.text || '', maxW);
+            const lh = 16;
+            let tx = p.x + pad,
+                ty = p.y + pad + 12;
+            for (const line of lines) {
+                if (ty > p.y + h - pad) break;
+                ctx.fillText(line, tx, ty);
+                ty += lh;
+            }
+        }
+
+        function drawNotesLayer() {
+            if (!notes || !notes.length) return;
+            notes.forEach(drawOneNote);
+        }
+
+        function hitNote(px, py) {
+            /* START PATCH: scaled note hit-test */
+            const s = (typeof TAG_SCALE === 'number' ? TAG_SCALE : 1);
+            for (let i = notes.length - 1; i >= 0; i--) {
+                const n = notes[i];
+                const p = imageToScreen(n.x, n.y);
+                const w = n.w * s * view.scale,
+                    h = n.h * s * view.scale;
+
+                const pad = 8 * s,
+                    csz = 12 * s;
+                const cx = p.x + w - (pad * 0.5) - csz,
+                    cy = p.y + (pad * 0.25);
+                if (px >= cx && px <= cx + csz && py >= cy && py <= cy + csz) return {
+                    id: n.id,
+                    where: 'close',
+                    i
+                };
+
+                const g = 6 * s;
+                const onN = (py >= p.y && py <= p.y + g) && (px >= p.x && px <= p.x + w);
+                const onS = (py >= p.y + h - g && py <= p.y + h) && (px >= p.x && px <= p.x + w);
+                const onW = (px >= p.x && px <= p.x + g) && (py >= p.y && py <= p.y + h);
+                const onE = (px >= p.x + w - g && px <= p.x + w) && (py >= p.y && py <= p.y + h);
+                if (onN || onS || onW || onE) {
+                    const edge = onN ? 'n' : onS ? 's' : onW ? 'w' : 'e';
+                    return {
+                        id: n.id,
+                        where: 'edge',
+                        edge,
+                        i
+                    };
+                }
+
+                if (px >= p.x && px <= p.x + w && py >= p.y && py <= p.y + h) return {
+                    id: n.id,
+                    where: 'body',
+                    i
+                };
+            }
+            return null;
+            /* END PATCH: scaled note hit-test */
+        }
+
+        function ensureEditor() {
+            if (editorEl) return editorEl;
+            editorEl = document.createElement('textarea');
+            Object.assign(editorEl.style, {
+                position: 'fixed',
+                left: '0',
+                top: '0',
+                width: '0',
+                height: '0',
+                zIndex: '30',
+                display: 'none',
+                background: 'rgba(15,23,42,0.90)',
+                color: '#e6eef7',
+                border: '1px solid #1b2640',
+                borderRadius: '8px',
+                padding: '8px',
+                font: '12px ui-sans-serif,system-ui'
+            });
+            document.body.appendChild(editorEl);
+            return editorEl;
+        }
+
+        function openEditorFor(n) {
+            const ed = ensureEditor();
+            const p = imageToScreen(n.x, n.y);
+            ed.value = n.text || '';
+            ed.dataset.id = String(n.id);
+            ed.style.left = (p.x + 6) + 'px';
+            ed.style.top = (p.y + 6) + 'px';
+            /* START PATCH: scale editor overlay */
+            const s = (typeof TAG_SCALE === 'number' ? TAG_SCALE : 1);
+            ed.style.width = Math.max(40, (n.w * s * view.scale) - 12 * s) + 'px';
+            ed.style.height = Math.max(40, (n.h * s * view.scale) - 12 * s) + 'px';
+            ed.style.fontSize = Math.round(18 * s) + 'px';
+            /* END PATCH: scale editor overlay */
+            ed.style.display = 'block';
+            ed.focus();
+            editingNoteId = n.id;
+            const close = () => {
+                const target = notes.find(x => x.id === n.id);
+                if (target) target.text = ed.value;
+                ed.style.display = 'none';
+                editingNoteId = null;
+                draw();
+                // START PATCH: persist after edit comment
+                persistState();
+                // END PATCH: persist after edit comment
+            };
+            ed.onblur = close;
+            ed.onkeydown = (e) => {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    ed.blur();
+                }
+            };
+        }
+
+        function layoutEditorIfOpen() {
+            if (!editorEl || editorEl.style.display !== 'block') return;
+            const id = Number(editorEl.dataset.id || 0);
+            const n = notes.find(x => x.id === id);
+            if (!n) {
+                editorEl.style.display = 'none';
+                return;
+            }
+            const p = imageToScreen(n.x, n.y);
+            editorEl.style.left = (p.x + 6) + 'px';
+            editorEl.style.top = (p.y + 6) + 'px';
+            editorEl.style.width = Math.max(40, (n.w * view.scale - 12)) + 'px';
+            editorEl.style.height = Math.max(40, (n.h * view.scale - 12)) + 'px';
+        }
+        // END PATCH: comment helpers
+
+        function drawArrow(f, isTemp = false) {
+            const a = imageToScreen(f.ax, f.ay);
+            const b = imageToScreen(f.bx, f.by);
+            ctx.save();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = f.firstOf ? get('--strokeFirst') : (f.critical ? get('--strokeCrit') : get('--strokeStd'));
+            ctx.beginPath();
+            ctx.moveTo(b.x, b.y);
+            ctx.lineTo(a.x, a.y);
+            ctx.stroke();
+            const head = ARROW_HEAD_BASE * TAG_SCALE * view.scale;
+            const wing = ARROW_WING_BASE * TAG_SCALE * view.scale;
+            drawArrowhead(ctx, b, a, head, wing, ctx.strokeStyle);
+            ctx.restore();
+            if (!isTemp) renderTagChip(f);
+        }
+
+        function drawArrowhead(ctx, tail, head, len, wing, color) {
+            const dx = head.x - tail.x,
+                dy = head.y - tail.y,
+                ang = Math.atan2(dy, dx);
+            const px = head.x - len * Math.cos(ang),
+                py = head.y - len * Math.sin(ang);
+            const lx = px + wing * Math.cos(ang + Math.PI / 2),
+                ly = py + wing * Math.sin(ang + Math.PI / 2);
+            const rx = px + wing * Math.cos(ang - Math.PI / 2),
+                ry = py + wing * Math.sin(ang - Math.PI / 2);
+            ctx.save();
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(head.x, head.y);
+            ctx.lineTo(lx, ly);
+            ctx.lineTo(rx, ry);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function renderTagChip(f) {
+            const tag = safeTagLabel(f);
+            const PADX = 8 * TAG_SCALE;
+            const H = 22 * TAG_SCALE;
+            const R = 10 * TAG_SCALE;
+
+            ctx.save();
+            ctx.font = `bold ${14*TAG_SCALE}px ui-sans-serif,system-ui`;
+            ctx.textBaseline = 'middle';
+            const tw = ctx.measureText(tag).width + PADX * 2;
+            const th = H;
+
+            let txi, tyi;
+            if (typeof f.tx === 'number' && typeof f.ty === 'number') {
+                txi = f.tx;
+                tyi = f.ty;
+            } else if (f.type === 'arrow') {
+                txi = f.ax + 4;
+                tyi = (f.ay - th - 4 < 0) ? (f.ay + 4) : (f.ay - th - 4);
+            } else {
+                txi = f.x + 4;
+                tyi = (f.y - th - 4 < 0) ? (f.y + 4) : (f.y - th - 4);
+            }
+
+            const t = imageToScreen(txi, tyi);
+            const fill = f.firstOf ? get('--chipFirst') : (f.critical ? get('--chipCrit') : get('--chip'));
+            rounded(ctx, t.x, t.y, tw, th, R, true, false);
+            ctx.fillStyle = fill;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(0,0,0,.25)';
+            ctx.lineWidth = 1;
+            rounded(ctx, t.x, t.y, tw, th, R, false, true);
+            ctx.stroke();
+
+            const tagText = f.textColor || get('--chipText');
+            ctx.fillStyle = tagText;
+            ctx.fillText(tag, t.x + PADX, t.y + th / 2);
+            ctx.restore();
+        }
+
+        function rounded(ctx, x, y, w, h, r, fill, stroke) {
+            if (w < 2 * r) r = w / 2;
+            if (h < 2 * r) r = h / 2;
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.arcTo(x + w, y, x + w, y + h, r);
+            ctx.arcTo(x + w, y + h, x, y + h, r);
+            ctx.arcTo(x, y + h, x, y, r);
+            ctx.arcTo(x, y, x + w, y, r);
+            ctx.closePath();
+            if (fill) ctx.fill();
+            if (stroke) ctx.stroke();
+        }
+
+        function get(varName) {
+            return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+        }
+
+        // ---------- Hit test tag (for dragging) ----------
+        function tagRectOnScreen(f) {
+            const tag = safeTagLabel(f);
+            const PADX = 8 * TAG_SCALE,
+                H = 22 * TAG_SCALE;
+            ctx.save();
+            // START PATCH: tagRectOnScreen font + width
+            ctx.font = `bold ${14*TAG_SCALE}px ui-sans-serif,system-ui`;
+            const tw = ctx.measureText(tag).width + PADX * 2;
+            // END PATCH: tagRectOnScreen font + width
+            ctx.restore();
+            let txi, tyi;
+            if (typeof f.tx === 'number' && typeof f.ty === 'number') {
+                txi = f.tx;
+                tyi = f.ty;
+            } else if (f.type === 'arrow') {
+                txi = f.ax + 4;
+                tyi = (f.ay - H - 4 < 0) ? (f.ay + 4) : (f.ay - H - 4);
+            } else {
+                txi = f.x + 4;
+                tyi = (f.y - H - 4 < 0) ? (f.y + 4) : (f.y - H - 4);
+            }
+            const s = imageToScreen(txi, tyi);
+            return {
+                sx: s.x,
+                sy: s.y,
+                tw,
+                th: H,
+                txi,
+                tyi
+            };
+        }
+
+        function hitTag(sx, sy) {
+            for (let i = features.length - 1; i >= 0; i--) {
+                const f = features[i];
+                const r = tagRectOnScreen(f);
+                if (sx >= r.sx && sx <= r.sx + r.tw && sy >= r.sy && sy <= r.sy + r.th) {
+                    return {
+                        feat: f,
+                        txi: r.txi,
+                        tyi: r.tyi
+                    };
+                }
+            }
+            return null;
+        }
+
+        // ---------- Input ----------
+        stage.addEventListener('wheel', (e) => {
+            if (!imgLoaded) return;
+            e.preventDefault();
+            const p = clientToCanvas(e);
+            const imgPt = screenToImage(p.x, p.y);
+            const factor = (e.deltaY < 0) ? 1.1 : 0.9;
+            const newScale = Math.max(0.05, Math.min(4, view.scale * factor));
+            view.cx = imgPt.x - (p.x - view.wCss / 2) / newScale;
+            view.cy = imgPt.y - (p.y - view.hCss / 2) / newScale;
+            view.scale = newScale;
+            draw();
+        }, {
+            passive: false
+        });
+
+        stage.addEventListener('mousedown', (e) => {
+            if (!imgLoaded) return;
+            const p = clientToCanvas(e);
+
+            // middle button pan
+            if (e.button === 1) {
+                e.preventDefault();
+                mmbPanning = true;
+                panStart = {
+                    sx: p.x,
+                    sy: p.y,
+                    cx: view.cx,
+                    cy: view.cy
+                };
+                stage.style.cursor = 'grabbing';
+                return;
+            }
+
+            // START PATCH: comments mousedown
+            {
+                const p = clientToCanvas(e);
+                const hit = hitNote(p.x, p.y);
+                if (hit) {
+                    const n = notes.find(nn => nn.id === hit.id);
+                    if (!n) { /* continue to features if somehow missing */ } else {
+                        if (hit.where === 'close') {
+                            notes = notes.filter(nn => nn.id !== n.id);
+                            draw();
+                            persistState();
+                            return;
+                        }
+                        // END PATCH: persist after delete comment
+                        const ip = screenToImage(p.x, p.y);
+                        if (hit.where === 'edge') {
+                            resizingNote = n.id;
+                            resizeEdge = hit.edge;
+                            noteOffset = {
+                                dx: ip.x - n.x,
+                                dy: ip.y - n.y
+                            };
+                            return;
+                        }
+                        // body drag
+                        draggingNote = n.id;
+                        noteOffset = {
+                            dx: ip.x - n.x,
+                            dy: ip.y - n.y
+                        };
+                        return;
+                    }
+                }
+            }
+            // END PATCH: comments mousedown
+
+            if (activeTool === TOOL.ZOOMRECT) {
+                isDrawing = true;
+                startPt = {
+                    x: p.x,
+                    y: p.y
+                };
+                draft = null;
+                return;
+            }
+            if (activeTool === TOOL.DRAW) {
+                isDrawing = true;
+                startPt = screenToImage(p.x, p.y);
+                draft = null;
+                return;
+            }
+            if (activeTool === TOOL.ARROW) {
+                isDrawing = true;
+                const pImg = screenToImage(p.x, p.y);
+                tempArrow = {
+                    type: 'arrow',
+                    ax: pImg.x,
+                    ay: pImg.y,
+                    bx: pImg.x,
+                    by: pImg.y
+                };
+                return;
+            }
+            if (activeTool === TOOL.SELECT) {
+                const hit = hitTag(p.x, p.y);
+                if (hit) {
+                    const ip = screenToImage(p.x, p.y);
+                    draggingTag = hit.feat;
+                    tagOffset = {
+                        dx: ip.x - hit.txi,
+                        dy: ip.y - hit.tyi
+                    };
+                }
+            }
+        });
+
+        stage.addEventListener('mousemove', (e) => {
+            if (!imgLoaded) return;
+            const p = clientToCanvas(e);
+
+            if (mmbPanning && panStart) {
+                const dx = p.x - panStart.sx;
+                const dy = p.y - panStart.sy;
+                view.cx = panStart.cx - dx / view.scale;
+                view.cy = panStart.cy - dy / view.scale;
+                draw();
+                return;
+            }
+
+            // START PATCH: comments mousemove
+            {
+                const p = clientToCanvas(e);
+                if (draggingNote) {
+                    const n = notes.find(nn => nn.id === draggingNote);
+                    if (n) {
+                        const ip = screenToImage(p.x, p.y);
+                        n.x = ip.x - noteOffset.dx;
+                        n.y = ip.y - noteOffset.dy;
+                        draw();
+                    }
+                    return;
+                }
+                if (resizingNote) {
+                    const n = notes.find(nn => nn.id === resizingNote);
+                    if (n) {
+                        const ip = screenToImage(p.x, p.y);
+                        const minW = 120,
+                            minH = 60;
+                        let x = n.x,
+                            y = n.y,
+                            w = n.w,
+                            h = n.h;
+                        const rx = ip.x,
+                            ry = ip.y;
+                        if (resizeEdge.includes('w')) {
+                            const nx = Math.min(n.x + n.w - minW, rx);
+                            w = (n.x + n.w) - nx;
+                            x = nx;
+                        }
+                        if (resizeEdge.includes('e')) {
+                            w = Math.max(minW, rx - n.x);
+                        }
+                        if (resizeEdge.includes('n')) {
+                            const ny = Math.min(n.y + n.h - minH, ry);
+                            h = (n.y + n.h) - ny;
+                            y = ny;
+                        }
+                        if (resizeEdge.includes('s')) {
+                            h = Math.max(minH, ry - n.y);
+                        }
+                        n.x = x;
+                        n.y = y;
+                        n.w = w;
+                        n.h = h;
+                        draw();
+                    }
+                    return;
+                }
+            }
+            // END PATCH: comments mousemove
+
+            if (activeTool === TOOL.ZOOMRECT && isDrawing && startPt) {
+                draft = {
+                    x: Math.min(startPt.x, p.x),
+                    y: Math.min(startPt.y, p.y),
+                    w: Math.abs(p.x - startPt.x),
+                    h: Math.abs(p.y - startPt.y)
+                };
+                draw();
+                return;
+            }
+
+            if (activeTool === TOOL.DRAW && isDrawing && startPt) {
+                const cur = screenToImage(p.x, p.y);
+                draft = {
+                    x: Math.min(startPt.x, cur.x),
+                    y: Math.min(startPt.y, cur.y),
+                    w: Math.abs(cur.x - startPt.x),
+                    h: Math.abs(cur.y - startPt.y)
+                };
+                draw();
+                return;
+            }
+
+            if (activeTool === TOOL.ARROW && isDrawing && tempArrow) {
+                const pImg = screenToImage(p.x, p.y);
+                tempArrow.bx = pImg.x;
+                tempArrow.by = pImg.y;
+                draw(); // live preview
+                drawArrow(tempArrow, true);
+                return;
+            }
+
+            if (draggingTag) {
+                const ip = screenToImage(p.x, p.y);
+                draggingTag.tx = ip.x - tagOffset.dx;
+                draggingTag.ty = ip.y - tagOffset.dy;
+                draw();
+                persistState();
+            }
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (!imgLoaded) return;
+            const p = clientToCanvas(e);
+
+            if (mmbPanning) {
+                mmbPanning = false;
+                panStart = null;
+                stage.style.cursor = (activeTool === TOOL.DRAW || activeTool === TOOL.ARROW || activeTool === TOOL.ZOOMRECT) ? 'crosshair' : 'default';
+                return;
+            }
+
+            if (activeTool === TOOL.ZOOMRECT && isDrawing && draft) {
+                isDrawing = false;
+                const a = screenToImage(draft.x, draft.y);
+                const b = screenToImage(draft.x + draft.w, draft.y + draft.h);
+                const iw = Math.abs(b.x - a.x),
+                    ih = Math.abs(b.y - a.y);
+                if (iw > 10 && ih > 10) {
+                    view.cx = (a.x + b.x) / 2;
+                    view.cy = (a.y + b.y) / 2;
+                    view.scale = Math.min(view.wCss / iw, view.hCss / ih);
+                }
+                draft = null;
+                startPt = null;
+                draw();
+                return;
+            }
+
+            if (activeTool === TOOL.DRAW && isDrawing && draft) {
+                isDrawing = false;
+                const {
+                    x,
+                    y,
+                    w,
+                    h
+                } = draft;
+                draft = null;
+                startPt = null;
+                if (w > 3 && h > 3) {
+                    const id = features.length + 1;
+                    features.push({
+                        id,
+                        type: 'box',
+                        x,
+                        y,
+                        w,
+                        h,
+                        label: id,
+                        tx: undefined,
+                        ty: undefined,
+                        critical: false,
+                        firstOf: false,
+                        textColor: null
+                    });
+                    renumberFeatures();
+                    renderSidebar();
+                    persistState();
+                }
+                draw();
+                return;
+            }
+
+            if (activeTool === TOOL.ARROW && isDrawing && tempArrow) {
+                isDrawing = false;
+                const id = features.length + 1;
+                features.push({
+                    id,
+                    type: 'arrow',
+                    ax: tempArrow.ax,
+                    ay: tempArrow.ay,
+                    bx: tempArrow.bx,
+                    by: tempArrow.by,
+                    label: id,
+                    tx: undefined,
+                    ty: undefined,
+                    critical: false,
+                    firstOf: false,
+                    textColor: null
+                });
+                tempArrow = null;
+                renumberFeatures();
+                renderSidebar();
+                persistState();
+                draw();
+                return;
+            }
+
+            if (draggingTag) {
+                draggingTag = null;
+                tagOffset = null;
+                draw();
+                persistState();
+            }
+
+            // START PATCH: comments mouseup cleanup + persist
+            const hadCommentInteraction = !!(draggingNote || resizingNote);
+            if (draggingNote) {
+                draggingNote = null;
+                noteOffset = null;
+            }
+            if (resizingNote) {
+                resizingNote = null;
+                resizeEdge = null;
+                noteOffset = null;
+            }
+            if (hadCommentInteraction) {
+                persistState();
+            }
+            // END PATCH: comments mouseup cleanup + persist
+        });
+
+        // START PATCH: comments dblclick to edit
+        stage.addEventListener('dblclick', (e) => {
+            if (!imgLoaded) return;
+            const p = clientToCanvas(e);
+            const hit = hitNote(p.x, p.y);
+            if (hit) {
+                const n = notes.find(nn => nn.id === hit.id);
+                if (n) openEditorFor(n);
+            }
+        });
+        // END PATCH: comments dblclick to edit
+
+        // ---------- Sidebar ----------
+        function renderSidebar() {
+            featCount.textContent = String(features.length);
+            featList.innerHTML = '';
+            features.forEach(f => {
+                const el = document.createElement('div');
+                el.className = 'feat';
+                el.innerHTML = `
+        <div class="meta">
+          <div style="font-weight:bold">${f.type} #${f.label}</div>
+          <div style="display:flex;gap:8px;margin-top:4px">
+            <label style="gap:4px"><input type="checkbox" class="crit"${f.critical?' checked':''}> Critical</label>
+            <label style="gap:4px"><input type="checkbox" class="first"${f.firstOf?' checked':''}> First of</label>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="sel" type="button">Select</button>
+          <button class="del" type="button">Delete</button>
+        </div>
+      `;
+                const cbC = el.querySelector('.crit');
+                const cbF = el.querySelector('.first');
+                cbC.onchange = () => {
+                    f.critical = cbC.checked;
+                    if (cbC.checked) f.firstOf = false;
+                    draw();
+                    persistState();
+                    renderSidebar();
+                };
+                cbF.onchange = () => {
+                    f.firstOf = cbF.checked;
+                    if (cbF.checked) f.critical = false;
+                    draw();
+                    persistState();
+                    renderSidebar();
+                };
+                el.querySelector('.sel').onclick = () => {
+                    setTool(TOOL.SELECT);
+                    focusFeature(f.id);
+                };
+                el.querySelector('.del').onclick = () => {
+                    features = features.filter(x => x !== f);
+                    renumberFeatures();
+                    renderSidebar();
+                    draw();
+                    persistState();
+                };
+                // Per-feature text color input
+                const row = el.querySelector('.meta > div:last-child');
+                const textCol = document.createElement('input');
+                textCol.type = 'color';
+                textCol.value = f.textColor || get('--chipText') || '#0b2239';
+                textCol.addEventListener('input', (e) => {
+                    f.textColor = e.target.value;
+                    draw();
+                    persistState();
+                });
+                row.appendChild(textCol);
+                featList.appendChild(el);
+            });
+        }
+
+        function renumberFeatures() {
+            features.forEach((f, i) => {
+                f.label = i + 1;
+            });
+            nextId = features.length + 1;
+        }
+
+        const sidebar = document.getElementById('side');
+        sidebar.addEventListener('input', (e) => {
+            if (e.target.classList.contains('featTxt')) {
+                const id = +e.target.dataset.id;
+                const f = features.find(x => x.id === id);
+                if (f) {
+                    f.textColor = e.target.value;
+                    draw();
+                }
+            }
+        });
+
+        // ---------- Exporters ----------
+        function renderTagChipNative(ctx, f) {
+            const tag = safeTagLabel(f);
+            const PADX = 8 * TAG_SCALE,
+                H = 22 * TAG_SCALE,
+                R = 10 * TAG_SCALE;
+            ctx.save();
+            ctx.font = `bold ${14*TAG_SCALE}px ui-sans-serif,system-ui`;
+            ctx.textBaseline = 'middle';
+            const tw = ctx.measureText(tag).width + PADX * 2;
+            const th = H;
+            let tx = (typeof f.tx === 'number') ? f.tx : (f.type === 'arrow' ? f.ax + 4 : f.x + 4);
+            let ty = (typeof f.ty === 'number') ? f.ty : ((f.type === 'arrow' ? f.ay : f.y) - th - 4 < 0 ? ((f.type === 'arrow' ? f.ay : f.y) + 4) : ((f.type === 'arrow' ? f.ay : f.y) - th - 4));
+            ctx.fillStyle = f.firstOf ? get('--chipFirst') : (f.critical ? get('--chipCrit') : get('--chip'));
+            rounded(ctx, tx, ty, tw, th, R, true, false);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(0,0,0,.25)';
+            ctx.lineWidth = 1;
+            rounded(ctx, tx, ty, tw, th, R, false, true);
+            ctx.stroke();
+            ctx.fillStyle = f.textColor || get('--chipText') || '#0b2239';
+            ctx.fillText(tag, tx + PADX, ty + th / 2);
+            ctx.restore();
+        }
+
+        function drawSceneTo(ctx) {
+            ctx.clearRect(0, 0, img.width, img.height);
+            ctx.drawImage(img, 0, 0);
+            ctx.lineWidth = 2;
+            for (const f of features) {
+                ctx.save();
+                if (f.type === 'box') {
+                    ctx.strokeStyle = f.firstOf ? get('--strokeFirst') : (f.critical ? get('--strokeCrit') : get('--strokeStd'));
+                    ctx.strokeRect(f.x, f.y, f.w, f.h);
+                } else if (f.type === 'arrow') {
+                    ctx.strokeStyle = f.firstOf ? get('--strokeFirst') : (f.critical ? get('--strokeCrit') : get('--strokeStd'));
+                    ctx.beginPath();
+                    ctx.moveTo(f.bx, f.by);
+                    ctx.lineTo(f.ax, f.ay);
+                    ctx.stroke();
+                    drawArrowhead(ctx, {
+                        x: f.bx,
+                        y: f.by
+                    }, {
+                        x: f.ax,
+                        y: f.ay
+                    }, 42 * TAG_SCALE, 37 * TAG_SCALE, ctx.strokeStyle);
+                }
+                renderTagChipNative(ctx, f);
+                ctx.restore();
+            }
+            // START PATCH: export comments
+            (function renderCommentsForExport(octx, scale) {
+                const pad = 8,
+                    r = 8;
+                notes.forEach(n => {
+                    // bubble
+                    octx.fillStyle = (n.bg === 'light') ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.18)';
+                    rounded(octx, n.x, n.y, n.w, n.h, r, true, false);
+                    octx.strokeStyle = 'rgba(0,0,0,0.30)';
+                    octx.lineWidth = 1;
+                    rounded(octx, n.x, n.y, n.w, n.h, r, false, true);
+
+                    // close glyph (draw faint, matches on-screen)
+                    const cx = n.x + n.w - 18,
+                        cy = n.y + 6,
+                        cs = 12;
+                    octx.fillStyle = 'rgba(255,93,108,0.20)';
+                    rounded(octx, cx, cy, cs, cs, 3, true, false);
+                    octx.strokeStyle = '#ff5d6c';
+                    octx.strokeRect(cx + 0.5, cy + 0.5, cs - 1, cs - 1);
+                    octx.beginPath();
+                    octx.moveTo(cx + 3, cy + 3);
+                    octx.lineTo(cx + cs - 3, cy + cs - 3);
+                    octx.moveTo(cx + cs - 3, cy + 3);
+                    octx.lineTo(cx + 3, cy + cs - 3);
+                    octx.stroke();
+
+                    // PATCH: scalable font and color for export comment text
+                    const fontPx = Math.round(18 * scale);
+                    octx.font = `${fontPx}px ui-sans-serif,system-ui`;
+                    octx.fillStyle = (colCommentTxt.value) || '#e6eef7';
+                    const maxW = Math.max(24, n.w - pad * 2),
+                        lh = 16;
+                    let tx = n.x + pad,
+                        ty = n.y + pad + 12;
+                    for (const line of wrapLines(octx, n.text || '', maxW)) {
+                        if (ty > n.y + n.h - pad) break;
+                        octx.fillText(line, tx, ty);
+                        ty += lh;
+                    }
+                });
+            })(ctx, TAG_SCALE);
+            // END PATCH: export comments
+        }
+
+        function downloadBlob(blob, name) {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = name;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+        }
+
+        function exportImage(type = 'png') {
+            if (!imgLoaded) {
+                alert('Load an image first.');
+                return;
+            }
+            const tmp = document.createElement('canvas');
+            tmp.width = img.width;
+            tmp.height = img.height;
+            const tctx = tmp.getContext('2d');
+            drawSceneTo(tctx);
+            if (type === 'png') {
+                tmp.toBlob(b => downloadBlob(b, 'feature-maker.png'), 'image/png');
+            } else if (type === 'jpg') {
+                tmp.toBlob(b => downloadBlob(b, 'feature-maker.jpg'), 'image/jpeg', 0.92);
+            }
+        }
+
+        // START PATCH: wire PDF button
+        btnPNG.onclick = () => exportImage('png');
+        btnJPG.onclick = () => exportImage('jpg');
+        btnPDF.onclick = () => exportPDF();
+
+        // START PATCH: view export wiring
+        if (btnViewPNG) btnViewPNG.onclick = () => exportViewImage('png');
+        if (btnViewJPG) btnViewJPG.onclick = () => exportViewImage('jpg');
+        // END PATCH
+        // END PATCH: wire PDF button
+
+        // START PATCH: exportPDF (embed JPEG, no deps)
+        function exportPDF() {
+            // START PATCH: export the visible canvas (viewport)
+            function exportViewImage(type = 'png') {
+                // Use the actual device-pixel canvas to keep it crisp
+                const w = canvas.width,
+                    h = canvas.height;
+                if (!w || !h) {
+                    alert('Nothing to export yet.');
+                    return;
+                }
+
+                const snap = document.createElement('canvas');
+                snap.width = w;
+                snap.height = h;
+                const sctx = snap.getContext('2d');
+
+                // Fill a dark background so JPEGs don’t turn transparent areas black
+                const bg = getComputedStyle(document.body).backgroundColor || '#0b1627';
+                sctx.fillStyle = bg;
+                sctx.fillRect(0, 0, w, h);
+
+                // Draw the current canvas pixels (what you see)
+                sctx.drawImage(canvas, 0, 0);
+
+                const mime = (type === 'jpg') ? 'image/jpeg' : 'image/png';
+                const name = (type === 'jpg') ? 'feature-maker-view.jpg' : 'feature-maker-view.png';
+                snap.toBlob(b => b && downloadBlob(b, name), mime, 0.92);
+            }
+            // END PATCH
+            try {
+                if (!imgLoaded) {
+                    alert('Open an image first.');
+                    return;
+                }
+
+                // Render full drawing at native size
+                const imgW = img.width,
+                    imgH = img.height;
+                const off = document.createElement('canvas');
+                off.width = imgW;
+                off.height = imgH;
+                const octx = off.getContext('2d');
+                drawSceneTo(octx);
+
+                // Encode to JPEG
+                const dataUrl = off.toDataURL('image/jpeg', 0.92);
+                const b64 = dataUrl.split(',')[1];
+                const jpeg = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+                const jpegLen = jpeg.length;
+
+                // A4 page in points
+                const WPT = 595.28,
+                    HPT = 841.89; // portrait
+                const M = 36; // 0.5" margin
+                const s = Math.min((WPT - 2 * M) / imgW, (HPT - 2 * M) / imgH);
+                const iw = Math.round(imgW * s),
+                    ih = Math.round(imgH * s);
+                const ix = Math.round((WPT - iw) / 2),
+                    iy = Math.round((HPT - ih) / 2);
+
+                // Assemble minimal PDF
+                const parts = [];
+                const enc = s => new TextEncoder().encode(s);
+                const push = x => parts.push(x);
+                const size = () => parts.reduce((n, p) => n + (p.byteLength || p.length || 0), 0);
+                const offs = [0],
+                    mark = () => offs.push(size());
+
+                // header
+                push(enc('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n'));
+                // 1: Catalog
+                mark();
+                push(enc('1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n'));
+                // 2: Pages
+                mark();
+                push(enc('2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n'));
+                // 3: Page
+                mark();
+                push(enc(`3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 ${WPT} ${HPT}] /Resources << /XObject << /Im0 5 0 R >> /ProcSet [/PDF /ImageC] >> /Contents 4 0 R >> endobj\n`));
+                // 4: Contents (place image)
+                const content = `q\n${iw} 0 0 ${ih} ${ix} ${iy} cm\n/Im0 Do\nQ\n`;
+                mark();
+                push(enc(`4 0 obj << /Length ${content.length} >> stream\n${content}endstream endobj\n`));
+                // 5: Image XObject (JPEG stream)
+                mark();
+                push(enc(`5 0 obj << /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegLen} >> stream\n`));
+                push(jpeg);
+                push(enc('\nendstream endobj\n'));
+
+                // xref / trailer
+                const xref = size();
+                push(enc('xref\n0 6\n'));
+                push(enc('0000000000 65535 f \n'));
+                for (let i = 1; i <= 5; i++) push(enc(String(offs[i]).padStart(10, '0') + ' 00000 n \n'));
+                push(enc(`trailer << /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`));
+
+                const blob = new Blob(parts, {
+                    type: 'application/pdf'
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'feature-maker.pdf';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch (err) {
+                console.error('exportPDF failed', err);
+                alert('PDF export failed. See console for details.');
+            }
+        }
+        // END PATCH: exportPDF (embed JPEG, no deps)
+
+        // START PATCH: Add Comment button wiring
+        const btnAddNote = document.getElementById('btnAddNote');
+        if (btnAddNote) {
+            btnAddNote.addEventListener('click', () => {
+                if (!imgLoaded) {
+                    alert('Load an image first');
+                    return;
+                }
+                const n = {
+                    id: nextNoteId++,
+                    x: Math.max(6, view.cx - 90),
+                    y: Math.max(6, view.cy - 60),
+                    w: 220,
+                    h: 110,
+                    text: 'Comment',
+                    bg: 'dark'
+                };
+                notes.push(n);
+                draw();
+                // START PATCH: persist after add comment
+                persistState();
+                // END PATCH: persist after add comment
+            });
+        }
+        // END PATCH: Add Comment button wiring
+
+        // ---------- Autosave ----------
+        function persistState() {
+            if (!imgLoaded || !imgDataUrl) return;
+            // START PATCH: persist notes in autosave
+            const state = {
+                img: imgDataUrl,
+                features,
+                nextId,
+                // NEW: persist notes + nextNoteId
+                notes,
+                nextNoteId,
+                colors: {
+                    std: colStd.value,
+                    crit: colCrit.value,
+                    first: colFirst.value,
+                    tagTxt: colTagTxt.value,
+                    commentText: colCommentTxt.value // already persisted
+                },
+                tagScale: TAG_SCALE,
+                view: {
+                    cx: view.cx,
+                    cy: view.cy,
+                    scale: view.scale
+                }
+            };
+            // END PATCH: persist notes in autosave
+            localStorage.setItem(STORE_KEY, JSON.stringify(state));
+        }
+
+        function tryRestore() {
+            const raw = localStorage.getItem(STORE_KEY);
+            if (!raw) return;
+            const s = JSON.parse(raw);
+            if (s.colors) {
+                colStd.value = s.colors.std;
+                colCrit.value = s.colors.crit;
+                colFirst.value = s.colors.first;
+                colTagTxt.value = s.colors.tagTxt;
+                // BEGIN PATCH: restore commentText
+                if (s.colors.commentText) colCommentTxt.value = s.colors.commentText;
+                // END PATCH
+                applyColors();
+            }
+            if (s.tagScale) {
+                TAG_SCALE = s.tagScale;
+                if (tagSizeEl) tagSizeEl.value = TAG_SCALE;
+            }
+            if (s.img) {
+                imgDataUrl = s.img;
+                img.onload = () => {
+                    imgLoaded = true;
+                    view.baseFit = Math.min(view.wCss / img.width, view.hCss / img.height);
+                    if (s.view) {
+                        view.cx = s.view.cx;
+                        view.cy = s.view.cy;
+                        view.scale = s.view.scale;
+                    }
+                    draw();
+                    renderSidebar();
+                };
+                img.src = s.img;
+            }
+            features = Array.isArray(s.features) ? s.features : [];
+            // START PATCH: restore notes
+            // Restore notes and nextNoteId (fallback to computed)
+            notes = Array.isArray(s.notes) ? s.notes : [];
+            nextNoteId = Math.max(
+                1,
+                s.nextNoteId || (notes.reduce((m, n) => Math.max(m, Number(n.id || 0)), 0) + 1)
+            );
+            // END PATCH: restore notes
+            renumberFeatures();
+            renderSidebar();
+            draw();
+        }
+        tryRestore();
+
+        window.addEventListener('keydown', e => {
+            if (e.key === 'r' || e.key === 'R') setTool(TOOL.DRAW);
+            if (e.key === 's' || e.key === 'S') setTool(TOOL.SELECT);
+            if (e.key === 'a' || e.key === 'A') setTool(TOOL.ARROW);
+            if (e.key === 'f' || e.key === 'F') btnFit.click();
+        });
+
+        /* START PATCH: helpers inside IIFE */
+        function clamp(v, lo, hi) {
+            v = +v;
+            return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
+        }
+
+        function setScale(s) {
+            TAG_SCALE = clamp(s, 0.6, 2.0);
+            if (typeof tagSizeEl !== 'undefined' && tagSizeEl) {
+                tagSizeEl.value = TAG_SCALE;
+            }
+            draw();
+            if (typeof persistState === 'function') persistState();
+        }
+
+        // Returns a clean string label like "1" or "?"
+        function safeTagLabel(f) {
+            const v = (f && f.label != null) ? String(f.label) : '';
+            return v.trim() !== '' ? v : '?';
+        }
+        /* END PATCH: helpers inside IIFE */
+        fitToStage();
+        /* ===== START PATCH: UX polish pack (JS-injected CSS) ===== */
+        (function() {
+            // ensure a style bucket for polish
+            var st = document.getElementById('ux-polish');
+            if (!st) {
+                st = document.createElement('style');
+                st.id = 'ux-polish';
+                st.type = 'text/css';
+                (document.head || document.body).appendChild(st);
+            }
+
+            // CSS: subtle grid bg, Ask Jen glow, brand dot glow
+            var css = [
+                // subtle grid over dark bg
+                'body{background-color:#0b1627;',
+                ' background-image:linear-gradient(rgba(255,255,255,0.03),rgba(255,255,255,0.03)),',
+                '  repeating-linear-gradient(to right, rgba(255,255,255,0.06) 0 1px, transparent 1px 40px),',
+                '  repeating-linear-gradient(to bottom, rgba(255,255,255,0.06) 0 1px, transparent 1px 40px);',
+                ' background-size:100% 100%,40px 40px,40px 40px;background-attachment:fixed;}',
+                // Ask Jen button glow
+                '#btnJen{position:relative;box-shadow:0 0 0 1px rgba(86,150,255,.35) inset,0 0 14px rgba(86,150,255,.30);} ',
+                '#btnJen:hover{box-shadow:0 0 0 1px rgba(100,170,255,.55) inset,0 0 20px rgba(100,170,255,.55);} ',
+                // brand glow dot
+                '.brand-dot{color:#77bdff;text-shadow:0 0 10px rgba(119,189,255,.9),0 0 20px rgba(119,189,255,.6);} ',
+                '#side .hint,.hint{letter-spacing:.2px;}'
+            ].join('\n');
+
+            // append once
+            if (!st.dataset.applied) {
+                st.appendChild(document.createTextNode(css));
+                st.dataset.applied = '1';
+            }
+
+            // replace top-right hint with brand (once)
+            function brandOnce() {
+                var hint = document.querySelector('#side .hint, .hint');
+                if (hint && !hint.dataset.branded) {
+                    hint.dataset.branded = '1';
+                    hint.innerHTML = 'J&amp;R-Ai <span class="brand-dot">•</span> Technologies';
+                    hint.title = 'J&R-Ai • Technologies';
+                }
+            }
+            brandOnce();
+
+            /* START PATCH: branding touchups */
+            (function() {
+                var st = document.getElementById('ux-polish');
+                if (st && !st.dataset.brandBump) {
+                    st.dataset.brandBump = '1';
+                    var extraCss = [
+                        '#btnJen{box-shadow:0 0 0 1px rgba(86,150,255,.45) inset,0 0 16px rgba(86,150,255,.38);animation:brandPulse 3.2s ease-in-out infinite;}',
+                        '#btnJen:hover{box-shadow:0 0 0 1px rgba(120,190,255,.75) inset,0 0 26px rgba(120,190,255,.75);} ',
+                        '#btnJen::after{content:"";position:absolute;inset:-3px;border-radius:999px;pointer-events:none;box-shadow:0 0 24px rgba(120,190,255,.35);opacity:.0;transition:opacity .2s;}',
+                        '#btnJen:hover::after{opacity:.9;}',
+                        '@keyframes brandPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.15)}}'
+                    ].join('\n');
+                    st.appendChild(document.createTextNode(extraCss));
+                }
+
+                // Force the hint to use the glowing dot
+                function ensureBrandHint() {
+                    try {
+                        var hint = document.querySelector('#side .hint, .hint');
+                        if (!hint) return;
+                        if (hint.innerHTML.indexOf('brand-dot') === -1) {
+                            hint.innerHTML = 'J&amp;R-Ai <span class="brand-dot">•</span> Technologies';
+                            hint.title = 'J&R-Ai • Technologies';
+                        }
+                    } catch (_) {}
+                }
+
+                // run now and again once after a tick in case the panel renders late
+                ensureBrandHint();
+                setTimeout(ensureBrandHint, 300);
+            })();
+            /* END PATCH: branding touchups */
+        })();
+        /* ===== END PATCH: UX polish pack (JS-injected CSS) ===== */
+
+        /* START PATCH: divider + welcome (layout-safe) */
+        (function() {
+            // 1) style bucket
+            var st = document.getElementById('ux-polish');
+            if (!st) {
+                st = document.createElement('style');
+                st.id = 'ux-polish';
+                st.type = 'text/css';
+                (document.head || document.body).appendChild(st);
+            }
+
+            // 2) append CSS once — NOTE: we DO NOT set any positional properties on #side except a ::before pseudo
+            if (!st.dataset.fmDividerWelcome) {
+                st.dataset.fmDividerWelcome = '1';
+                st.appendChild(document.createTextNode([
+                    '#side{position:relative;}', /* only make pseudo-element anchoring possible */
+                    '#side::before{content:"";position:absolute;left:-8px;top:44px;bottom:12px;width:6px;',
+                    '  background:linear-gradient(to bottom,#2aa0ff,#6fe3ff);',
+                    '  border-radius:6px;box-shadow:0 0 18px rgba(111,227,255,.6),0 0 6px rgba(42,160,255,.6);}',
+                    '#welcomeOverlay .wel-wrap{transform:translateX(-6%);} ',
+                    '#welcomeOverlay h1{color:#d6dde6;} ',
+                    '#welcomeOverlay p{color:#b6bec8;} '
+                ].join("\\n")));
+            }
+
+            // 3) robust image-present detector (no hooks). Works with either imgLoaded, or imgW/imgH, or a drawn <img> on canvas container.
+            function hasImage() {
+                try {
+                    if (typeof imgLoaded !== 'undefined') return !!imgLoaded;
+                    if (typeof imgW === 'number' && typeof imgH === 'number') return (imgW > 0 && imgH > 0);
+                    var stage = document.getElementById('stage') || document.getElementById('c') || document.querySelector('canvas');
+                    if (stage && stage.tagName === 'CANVAS') {
+                        var w = stage.width | 0,
+                            h = stage.height | 0;
+                        return (w > 0 && h > 0);
+                    }
+                } catch (_) {}
+                return false;
+            }
+
+            function updateWelcome() {
+                var on = hasImage();
+                document.body.classList.toggle('has-image', on);
+                if (on) {
+                    var ov = document.getElementById('welcomeOverlay');
+                    if (ov) ov.style.opacity = '0';
+                }
+            }
+
+            // run now + keep fresh without touching app logic
+            updateWelcome();
+            setTimeout(updateWelcome, 250);
+            var _fmTimer = setInterval(updateWelcome, 800);
+            // stop polling once we’ve seen an image for a while
+            var seen = 0;
+            var guard = setInterval(function() {
+                if (hasImage()) {
+                    seen++;
+                    if (seen >= 3) {
+                        clearInterval(_fmTimer);
+                        clearInterval(guard);
+                    }
+                }
+            }, 800);
+        })();
+
+        /* START PATCH: restore side layout + divider + welcome tune + hide */
+        (function() {
+
+            // Ensure a style bucket we control
+            var st = document.getElementById('ux-polish');
+            if (!st) {
+                st = document.createElement('style');
+                st.id = 'ux-polish';
+                st.type = 'text/css';
+                (document.head || document.body).appendChild(st);
+            }
+
+            // Append CSS once
+            if (!st.dataset.fmFinalTouch) {
+                st.dataset.fmFinalTouch = '1';
+                st.appendChild(document.createTextNode([
+                    /* 1) Restore the Features panel to the right (safe, explicit) */
+                    '#side{position:absolute !important; right:0; top:44px; bottom:12px; width:var(--side,380px);} ',
+
+                    /* 2) Glowing divider attached to the left edge of the right panel */
+                    '#side::before{content:""; position:absolute; left:-8px; top:0; bottom:0; width:6px;',
+                    '  background:linear-gradient(to bottom,#2aa0ff,#6fe3ff);',
+                    '  border-radius:6px; box-shadow:0 0 18px rgba(111,227,255,.6),0 0 6px rgba(42,160,255,.6);} ',
+
+                    /* 3) Welcome overlay tweaks: nudge left & smoky grey */
+                    '#welcomeOverlay .wel-wrap{ transform:translateX(-9%); }',
+                    '#welcomeOverlay h1{ color:#cfd6df; }',
+                    '#welcomeOverlay p{ color:#aeb6c1; }',
+
+                    /* Also hide via class when an image exists */
+                    'body.has-image #welcomeOverlay{ opacity:0; pointer-events:none; }'
+                ].join('\n')));
+            }
+
+            // 4) Robust image detection without touching app logic
+            function hasImage() {
+                try {
+                    if (typeof imgLoaded !== 'undefined') return !!imgLoaded;
+                    if (typeof imgW === 'number' && typeof imgH === 'number') return (imgW > 16 && imgH > 16);
+                    var c = document.getElementById('c') || document.querySelector('canvas#c, canvas');
+                    if (c && c.width > 16 && c.height > 16) return true;
+                } catch (_) {}
+                return false;
+            }
+
+            function hideWelcomeIfReady() {
+                var yes = hasImage();
+                document.body.classList.toggle('has-image', yes);
+                if (yes) {
+                    var ov = document.getElementById('welcomeOverlay');
+                    if (ov) {
+                        ov.style.opacity = '0';
+                        setTimeout(function() {
+                            try {
+                                ov.remove();
+                            } catch (_) {}
+                        }, 400);
+                    }
+                    stop(); // stop polling once done
+                }
+            }
+
+            // Poll gently until we detect an image, then stop
+            var pollId = null,
+                guardId = null,
+                seen = 0;
+
+            function start() {
+                if (!pollId) pollId = setInterval(hideWelcomeIfReady, 600);
+                if (!guardId) guardId = setInterval(function() {
+                    if (hasImage()) {
+                        if (++seen >= 3) stop();
+                    }
+                }, 600);
+            }
+
+            function stop() {
+                if (pollId) {
+                    clearInterval(pollId);
+                    pollId = null;
+                }
+                if (guardId) {
+                    clearInterval(guardId);
+                    guardId = null;
+                }
+            }
+
+            hideWelcomeIfReady(); // now
+            setTimeout(hideWelcomeIfReady, 250); // soon
+            start(); // and keep an eye out until we see an image
+
+        })();
+        /* END PATCH: restore side layout + divider + welcome tune + hide */
+        /* START PATCH: welcome centering + Ask Jen intro */
+        (function() {
+            // Ensure our style bucket
+            var st = document.getElementById('ux-polish');
+            if (!st) {
+                st = document.createElement('style');
+                st.id = 'ux-polish';
+                st.type = 'text/css';
+                (document.head || document.body).appendChild(st);
+            }
+
+            if (!st.dataset.fmWelcomeCenter2) {
+                st.dataset.fmWelcomeCenter2 = '1';
+                st.appendChild(document.createTextNode([
+                    /* Center welcome overlay in drawing region only (exclude right panel) */
+                    '#welcomeOverlay{position:absolute; left:0; right:var(--side,380px); top:0; bottom:0;',
+                    '  display:flex; align-items:center; justify-content:center; pointer-events:none; }',
+                    '#welcomeOverlay .wel-wrap{ transform:none; text-align:center; }',
+                    /* Smoky greys */
+                    '#welcomeOverlay h1{ color:#cfd6df; }',
+                    '#welcomeOverlay p{ color:#aeb6c1; }',
+                    /* Glow for brand dot inside Ask Jen text */
+                    '#jenPanel .brand-dot{ color:#7fbfff; text-shadow:0 0 8px rgba(127,191,255,.9),0 0 2px rgba(127,191,255,.9); }'
+                ].join('\\n')));
+            }
+
+            // Swap Ask Jen intro when panel opens
+            function setJenIntro() {
+                var panel = document.getElementById('jenPanel');
+                if (!panel) return;
+                var p = panel.querySelector('.jen-header p, .jen-header'); // robust fallback
+                if (!p) return;
+                p.innerHTML = "Hi, I’m Jen — the AI brain of <strong>J&amp;R-Ai <span class=\"brand-dot\">•</span> Technologies</strong>. With my coding skills and Rich as my button monkey and muse, we’ve developed the <strong>Beta</strong> version of Feature Maker. We hope you enjoy using it and any feedback is welcome. <em>.PDF import and an interactive in-app chat with myself coming soon 😉</em>";
+            }
+
+            // Hook the Ask Jen button (run after open)
+            var btn = document.getElementById('btnJen');
+            if (btn && !btn.dataset.fmIntroHook) {
+                btn.dataset.fmIntroHook = '1';
+                btn.addEventListener('click', function() {
+                    setTimeout(setJenIntro, 0);
+                }, true);
+            }
+        })();
+        /* END PATCH: welcome centering + Ask Jen intro */
+        /* START PATCH: translucent welcome + precise Ask Jen intro replace */
+        (function() {
+            // ensure our style bucket
+            var st = document.getElementById('ux-polish');
+            if (!st) {
+                st = document.createElement('style');
+                st.id = 'ux-polish';
+                st.type = 'text/css';
+                (document.head || document.body).appendChild(st);
+            }
+
+            // 1) Make welcome text slightly translucent (subtle, not washed out)
+            if (!st.dataset.fmWelTrans) {
+                st.dataset.fmWelTrans = '1';
+                st.appendChild(document.createTextNode([
+                    '#welcomeOverlay .wel-wrap{ opacity:.88; }',
+                    '#jenPanel .brand-dot{ color:#7fbfff; text-shadow:0 0 8px rgba(127,191,255,.9),0 0 2px rgba(127,191,255,.9); }'
+                ].join('\n')));
+            }
+
+            // 2) Replace the Ask Jen intro inside the first paragraph in the panel body
+            function setJenIntro() {
+                var panel = document.getElementById('jenPanel');
+                if (!panel) return;
+
+                // Prefer the intro paragraph inside the body section, not the header
+                var p = panel.querySelector('.jen-body p');
+                if (!p) {
+                    // Fallback: find the paragraph that already contains “Hi, I’m Jen”
+                    var ps = panel.querySelectorAll('p');
+                    for (var i = 0; i < ps.length; i++) {
+                        var t = (ps[i].textContent || '').toLowerCase();
+                        if (t.includes("hi, i’m jen") || t.includes("hi, i'm jen")) {
+                            p = ps[i];
+                            break;
+                        }
+                    }
+                    // Last fallback: first paragraph in the panel at all
+                    if (!p) p = ps[0];
+                }
+                if (!p) return;
+
+                p.innerHTML =
+                    'Hi, I’m Jen — the AI brain of <strong>J&amp;R-Ai <span class="brand-dot">•</span> Technologies</strong>. ' +
+                    'With my coding skills and Rich as my button monkey and muse, we’ve developed the <strong>Beta</strong> ' +
+                    'version of Feature Maker. We hope you enjoy using it and any feedback is welcome. ' +
+                    '<em>.PDF import and an interactive in-app chat with myself coming soon 😉</em>';
+            }
+
+            // Re-run the replacement when the panel opens
+            var btn = document.getElementById('btnJen');
+            if (btn && !btn.dataset.fmIntroHook2) {
+                btn.dataset.fmIntroHook2 = '1';
+                btn.addEventListener('click', function() {
+                    setTimeout(setJenIntro, 0);
+                }, false);
+            }
+        })();
+        /* END PATCH: translucent welcome + precise Ask Jen intro replace */
+        /* START PATCH: clean Ask Jen header duplicate intro */
+        (function() {
+            function cleanJenHeader() {
+                var panel = document.getElementById('jenPanel');
+                if (!panel) return;
+
+                var header = panel.querySelector('.jen-header');
+                if (!header) return;
+
+                // Remove any header <p> that looks like the intro
+                header.querySelectorAll('p').forEach(function(p) {
+                    var t = (p.textContent || '').toLowerCase();
+                    if (t.includes("hi, i’m jen") || t.includes("hi, i'm jen")) p.remove();
+                });
+
+                // Remove stray text nodes in header (leftovers from earlier patches)
+                Array.from(header.childNodes).forEach(function(n) {
+                    if (n.nodeType === 3 && n.textContent.trim()) n.remove();
+                });
+            }
+
+            // Ensure we clean when Ask Jen opens
+            var btn = document.getElementById('btnJen');
+            if (btn && !btn.dataset.fmHeaderClean) {
+                btn.dataset.fmHeaderClean = '1';
+                btn.addEventListener('click', function() {
+                    // run after the panel DOM is populated
+                    setTimeout(cleanJenHeader, 0);
+                }, false);
+            }
+        })();
+        /* END PATCH: clean Ask Jen header duplicate intro */
+        /* START PATCH: hard-clean Ask Jen header */
+        (function() {
+            function hardCleanJenHeader(iter) {
+                var panel = document.getElementById('jenPanel');
+                if (!panel) return;
+                var header = panel.querySelector('.jen-header');
+                if (!header) return;
+
+                // 1) Remove stray text nodes
+                Array.from(header.childNodes).forEach(function(n) {
+                    if (n.nodeType === 3 && n.textContent.trim()) n.remove();
+                });
+
+                // 2) Keep only the H2 title and the close button; remove everything else
+                Array.from(header.children).forEach(function(el) {
+                    var tag = (el.tagName || '').toLowerCase();
+                    var keep =
+                        tag === 'h2' ||
+                        el.id === 'jenClose' ||
+                        (el.classList && el.classList.contains('jen-close'));
+                    if (!keep) el.remove();
+                });
+
+                // 3) Extra sweep for any inline formatting left behind
+                header.querySelectorAll('p,span,strong,em').forEach(function(el) {
+                    el.remove();
+                });
+
+                // 4) Run a few times to catch async DOM writes
+                if ((iter | 0) < 5) requestAnimationFrame(function() {
+                    hardCleanJenHeader((iter | 0) + 1);
+                });
+            }
+
+            // Hook panel open
+            var btn = document.getElementById('btnJen');
+            if (btn && !btn.dataset.fmHeaderHardClean) {
+                btn.dataset.fmHeaderHardClean = '1';
+                btn.addEventListener('click', function() {
+                    setTimeout(function() {
+                        hardCleanJenHeader(0);
+                    }, 0);
+                }, false);
+            }
+        })();
+        /* END PATCH: hard-clean Ask Jen header */
+        /* START PATCH: Ask Jen brand dot + centered header badge */
+        (function() {
+            // ensure style bucket
+            var st = document.getElementById('ux-polish');
+            if (!st) {
+                st = document.createElement('style');
+                st.id = 'ux-polish';
+                st.type = 'text/css';
+                (document.head || document.body).appendChild(st);
+            }
+
+            if (!st.dataset.fmJenBrandV2) {
+                st.dataset.fmJenBrandV2 = '1';
+                st.appendChild(document.createTextNode([
+                    /* Make the .•. dot look like the canvas glow */
+                    '#jenPanel .brand-dot, #welcomeOverlay .brand-dot{',
+                    '  color:#68b6ff;',
+                    '  text-shadow: 0 0 10px rgba(104,182,255,.85), 0 0 3px rgba(104,182,255,.85);',
+                    '  font-weight:700;',
+                    '  margin: 0 .12em;',
+                    '  vertical-align: middle;',
+                    '}',
+                    /* Prepare header for a centered, non-blocking badge */
+                    '#jenPanel .jen-header{ position:relative; }',
+                    '#jenPanel .jen-brand-center{',
+                    '  position:absolute; left:50%; transform:translateX(-50%); top:10px;',
+                    '  white-space:nowrap; font-weight:600; letter-spacing:.2px;',
+                    '  color:#cfe6ff; opacity:.95; pointer-events:none;',
+                    '}',
+                    '#jenPanel .jen-brand-center .brand-dot{',
+                    '  color:#68b6ff; text-shadow:0 0 12px rgba(104,182,255,.9), 0 0 4px rgba(104,182,255,.9);',
+                    '}'
+                ].join('\n')));
+            }
+
+            function ensureJenBadge() {
+                var panel = document.getElementById('jenPanel');
+                if (!panel) return;
+                var header = panel.querySelector('.jen-header');
+                if (!header) return;
+
+                // keep/create our centered badge
+                var badge = header.querySelector('.jen-brand-center');
+                if (!badge) {
+                    badge = document.createElement('div');
+                    badge.className = 'jen-brand-center';
+                    header.appendChild(badge);
+                }
+                badge.innerHTML = 'Developed By <strong>J&amp;R-Ai <span class="brand-dot">•</span> Technologies </strong>';
+            }
+
+            // Re-assert the badge for a few frames after opening Ask Jen,
+            // so it survives any header-clean routines that run on open.
+            function assertBadgeForFrames(n) {
+                ensureJenBadge();
+                if (n > 0) requestAnimationFrame(function() {
+                    assertBadgeForFrames(n - 1);
+                });
+            }
+
+            var btn = document.getElementById('btnJen');
+            if (btn && !btn.dataset.fmJenBadgeHook) {
+                btn.dataset.fmJenBadgeHook = '1';
+                btn.addEventListener('click', function() {
+                    // small delay lets the panel render, then we assert through several frames
+                    setTimeout(function() {
+                        assertBadgeForFrames(6);
+                    }, 0);
+                }, false);
+            }
+        })();
+        /* END PATCH: Ask Jen brand dot + centered header badge */
+        /* START PATCH: add side periods around glowing brand dot in Ask Jen header */
+        (function() {
+            // add a tiny CSS rule for the side periods
+            var st = document.getElementById('ux-polish');
+            if (!st) {
+                st = document.createElement('style');
+                st.id = 'ux-polish';
+                st.type = 'text/css';
+                (document.head || document.body).appendChild(st);
+            }
+            if (!st.dataset.fmDotSidesCss) {
+                st.dataset.fmDotSidesCss = '1';
+                st.appendChild(document.createTextNode(
+                    '#jenPanel .jen-brand-center .brand-dot-side{color:#a8bfd6;opacity:.85;margin:0 .12em;vertical-align:middle;}'
+                ));
+            }
+
+            function fixBadgeDots() {
+                var badge = document.querySelector('#jenPanel .jen-brand-center');
+                if (!badge) return;
+                // now include the . • . sequence with styled side periods
+                badge.innerHTML = 'Developed By <strong>J&amp;R-Ai ' +
+                    '<span class="brand-dot-side">.</span>' +
+                    '<span class="brand-dot">•</span>' +
+                    '<span class="brand-dot-side">.</span>' +
+                    ' Technologies </strong>';
+            }
+
+            // run after Ask Jen opens (works with existing hooks)
+            var btn = document.getElementById('btnJen');
+            if (btn && !btn.dataset.fmBadgeDots) {
+                btn.dataset.fmBadgeDots = '1';
+                btn.addEventListener('click', function() {
+                    setTimeout(fixBadgeDots, 0);
+                }, false);
+            }
+        })();
+        /* END PATCH: add side periods around glowing brand dot in Ask Jen header */
+        /* START PATCH: CSS-only side periods around brand-dot */
+        (function() {
+            var st = document.getElementById('ux-polish');
+            if (!st) {
+                st = document.createElement('style');
+                st.id = 'ux-polish';
+                st.type = 'text/css';
+                (document.head || document.body).appendChild(st);
+            }
+
+            if (!st.dataset.fmDotSidesPseudo) {
+                st.dataset.fmDotSidesPseudo = '1';
+                st.appendChild(document.createTextNode([
+                    /* Add side periods using ::before/::after on the existing glowing dot */
+                    '#jenPanel .jen-brand-center .brand-dot{ position:relative; display:inline-block; }',
+                    '#jenPanel .jen-brand-center .brand-dot::before,',
+                    '#jenPanel .jen-brand-center .brand-dot::after{',
+                    '  content:"."; color:#a8bfd6; opacity:.85; margin:0 .12em; vertical-align:middle; pointer-events:none;',
+                    '}'
+                ].join('\n')));
+            }
+        })();
+        /* END PATCH: CSS-only side periods around brand-dot */
+        /* START PATCH: Ask Jen intro — side periods around brand-dot */
+        (function() {
+            var st = document.getElementById('ux-polish');
+            if (!st) {
+                st = document.createElement('style');
+                st.id = 'ux-polish';
+                st.type = 'text/css';
+                (document.head || document.body).appendChild(st);
+            }
+
+
+            // Add a separate flag so we can append safely even if earlier header rule exists
+            if (!st.dataset.fmDotSidesInBody) {
+                st.dataset.fmDotSidesInBody = '1';
+                st.appendChild(document.createTextNode([
+                    /* Make any brand-dot inside #jenPanel render . • . (affects intro card too) */
+                    '#jenPanel .brand-dot{ position:relative; display:inline-block; }',
+                    '#jenPanel .brand-dot::before,',
+                    '#jenPanel .brand-dot::after{',
+                    '  content:".";',
+                    '  color:#a8bfd6; opacity:.85;',
+                    '  margin:0 .12em; vertical-align:middle; pointer-events:none;',
+                    '}'
+                ].join('\n')));
+            }
+        })();
+        /* END PATCH: Ask Jen intro — side periods around brand-dot */
+    })();
+</script>
